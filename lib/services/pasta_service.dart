@@ -93,6 +93,23 @@ class PastaService extends ChangeNotifier {
     );
   }
 
+  // Usado para adicionar um álbum inteiro de uma vez só
+  Future<void> adicionarMusicas(
+    String pastaId,
+    List<MusicaModel> musicas,
+  ) async {
+    final alvo = pasta(pastaId);
+    if (alvo == null) return;
+    final jaTem = alvo.musicas.map((m) => m.id).toSet();
+    final novas = musicas.where((m) => !jaTem.contains(m.id));
+    await _alterar(
+      pastaId,
+      (p) => p.copyWith(
+        musicas: [...p.musicas, ...novas.map(MusicaRef.deMusica)],
+      ),
+    );
+  }
+
   Future<void> removerMusica(String pastaId, int musicaId) async {
     await _alterar(
       pastaId,

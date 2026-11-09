@@ -70,6 +70,12 @@ class _BibliotecaScreenState extends State<BibliotecaScreen> {
       final albuns = permitido
           ? await widget.musicaService.buscarAlbuns()
           : <AlbumDispositivoModel>[];
+      if (permitido) {
+        // Restaura a música que estava tocando antes do app ser encerrado
+        await widget.playerService.restaurarUltimaFila(
+          await widget.musicaService.buscarMusicas(),
+        );
+      }
       if (!mounted) return;
       setState(() {
         _permitido = permitido;
@@ -119,6 +125,15 @@ class _BibliotecaScreenState extends State<BibliotecaScreen> {
   Future<void> _novaPlaylist() async {
     final nome = await pedirNomePlaylist(context);
     if (nome != null) await widget.pastaService.criar(nome);
+  }
+
+  // Adiciona todas as músicas do álbum de uma vez a uma playlist
+  Future<void> _adicionarAlbumAPlaylist(AlbumDispositivoModel album) async {
+    final pastaId = await escolherPlaylist(context, widget.pastaService);
+    if (pastaId == null || !mounted) return;
+    final todas = await widget.musicaService.buscarMusicas();
+    final doAlbum = widget.musicaService.musicasDoAlbum(todas, album.id);
+    await widget.pastaService.adicionarMusicas(pastaId, doAlbum);
   }
 
   @override
@@ -235,6 +250,7 @@ class _BibliotecaScreenState extends State<BibliotecaScreen> {
                 quantidade: a.quantidadeMusicas,
                 capa: CapaWidget(id: a.id, tipo: ArtworkType.ALBUM),
                 onTap: () => _abrirAlbum(a),
+                onMenu: () => _adicionarAlbumAPlaylist(a),
               ),
           ],
         ],

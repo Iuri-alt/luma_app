@@ -120,6 +120,7 @@ class _ReproducaoScreenState extends State<ReproducaoScreen> {
           artworkFit: BoxFit.cover,
           artworkWidth: double.infinity,
           artworkHeight: double.infinity,
+          artworkQuality: FilterQuality.high,
           size: 1000,
           quality: 100,
           keepOldArtwork: true,

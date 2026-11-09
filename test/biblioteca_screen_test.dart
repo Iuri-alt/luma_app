@@ -91,7 +91,16 @@ void main() {
     final pastas = await _pastas();
     await pastas.criar('Velha');
     await _abrir(tester, pastas);
-    await tester.tap(find.byIcon(Icons.more_horiz));
+    // Álbuns também têm o menu "..." agora, então busca o da playlist "Velha"
+    await tester.tap(
+      find.descendant(
+        of: find.ancestor(
+          of: find.text('Velha'),
+          matching: find.byType(InkWell),
+        ),
+        matching: find.byIcon(Icons.more_horiz),
+      ),
+    );
     await tester.pumpAndSettle();
     await tester.tap(find.text('Excluir'));
     await tester.pumpAndSettle();
@@ -100,6 +109,33 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Velha'), findsNothing);
     expect(pastas.playlists, isEmpty);
+  });
+
+  testWidgets('adicionar álbum inteiro cria playlist com as músicas', (
+    tester,
+  ) async {
+    final pastas = await _pastas();
+    final musicas = MusicaServiceFalso();
+    await _abrir(tester, pastas, musicas: musicas);
+    await tester.tap(
+      find.descendant(
+        of: find.ancestor(
+          of: find.text('Abbey Road'),
+          matching: find.byType(InkWell),
+        ),
+        matching: find.byIcon(Icons.more_horiz),
+      ),
+    );
+    await tester.pumpAndSettle();
+    // A tela de fundo também tem um botão "Nova playlist"; aqui é o da folha
+    await tester.tap(find.widgetWithText(ListTile, 'Nova playlist'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).last, 'Do Álbum');
+    await tester.pump();
+    await tester.tap(find.widgetWithText(TextButton, 'Criar'));
+    await tester.pumpAndSettle();
+    final playlist = pastas.playlists.firstWhere((p) => p.nome == 'Do Álbum');
+    expect(playlist.musicas.map((m) => m.id), musicas.musicas.map((m) => m.id));
   });
 
   testWidgets('permissão negada mostra botão', (tester) async {

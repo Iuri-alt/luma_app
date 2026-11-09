@@ -88,7 +88,12 @@ class PlayerServiceFalso extends PlayerService {
   Future<void> irPara(Duration posicao) async => buscas.add(posicao);
 
   @override
-  Future<void> tocarFila(List<MusicaModel> fila, int indice) async {
+  Future<void> tocarFila(
+    List<MusicaModel> fila,
+    int indice, {
+    bool autoPlay = true,
+    Duration? posicaoInicial,
+  }) async {
     filaTocada = fila;
     indiceTocado = indice;
     _atual = fila[indice];

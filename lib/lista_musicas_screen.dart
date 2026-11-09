@@ -274,30 +274,12 @@ class _ListaMusicasScreenState extends State<ListaMusicasScreen> {
   }
 
   Future<void> _adicionarAPlaylist(MusicaModel musica) async {
-    final playlists = widget.pastaService.playlists
-        .where((p) => p.id != widget.pastaId)
-        .toList();
-    final escolha = await showModalBottomSheet<String>(
-      context: context,
-      builder: (context) => SafeArea(
-        child: ListView(
-          shrinkWrap: true,
-          children: [
-            _opcao(context, Icons.add, 'Nova playlist', ''),
-            for (final p in playlists)
-              _opcao(context, Icons.queue_music, p.nome, p.id),
-          ],
-        ),
-      ),
+    final pastaId = await escolherPlaylist(
+      context,
+      widget.pastaService,
+      excluirId: widget.pastaId,
     );
-    if (escolha == null || !mounted) return;
-
-    var pastaId = escolha;
-    if (pastaId.isEmpty) {
-      final nome = await pedirNomePlaylist(context);
-      if (nome == null) return;
-      pastaId = (await widget.pastaService.criar(nome)).id;
-    }
+    if (pastaId == null) return;
     await widget.pastaService.adicionarMusica(pastaId, musica);
   }
 

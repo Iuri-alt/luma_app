@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:just_audio_background/just_audio_background.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/musica_model.dart';
 import 'configuracoes_service.dart';
@@ -10,6 +11,13 @@ import 'configuracoes_service.dart';
 // Toca a fila atual (álbum ou playlist de onde a música foi aberta)
 class PlayerService extends ChangeNotifier {
   static const mensagemErro = 'Não foi possível tocar esta música';
+
+  // Chaves usadas para lembrar o que estava tocando ao reabrir o app
+  // (o serviço é encerrado quando o app é removido dos recentes, ver
+  // LumaAudioService.kt, então o áudio para mas o estado precisa sobreviver)
+  static const _chaveFilaIds = 'luma_fila_ids';
+  static const _chaveFilaIndice = 'luma_fila_indice';
+  static const _chaveFilaPosicaoMs = 'luma_fila_posicao_ms';
 
   PlayerService({
     AudioPlayer? player,
@@ -36,6 +44,11 @@ class PlayerService extends ChangeNotifier {
   int _falhasSeguidas = 0;
   // Uma falha pode chegar duas vezes (exceção + errorStream): trata só uma
   String? _ultimaFalha;
+  // Evita restaurar mais de uma vez na mesma sessão
+  bool _restaurado = false;
+  // Salva a posição de tempo em tempo para não perder muito se o app for
+  // encerrado sem passar por pausa (troca de música, botão home, etc.)
+  Timer? _temporizadorSalvar;
 
   // Criado no primeiro uso (na prática, ao abrir a tela de reprodução)
   AudioPlayer get _player {
@@ -44,6 +57,10 @@ class PlayerService extends ChangeNotifier {
     final novo = _playerInjetado ?? _criarPlayer?.call() ?? AudioPlayer();
     _playerCriado = novo;
     _ouvir(novo);
+    _temporizadorSalvar = Timer.periodic(
+      const Duration(seconds: 10),
+      (_) => _salvarEstado(),
+    );
     return novo;
   }
 
@@ -57,7 +74,14 @@ class PlayerService extends ChangeNotifier {
   bool get aleatorio => _configuracoes.aleatorio;
   ModoRepetir get repetir => _configuracoes.repetir;
 
-  Future<void> tocarFila(List<MusicaModel> fila, int indice) async {
+  // autoPlay=false e posicaoInicial são usados ao restaurar a última fila
+  // depois que o app foi reaberto: carrega a música mas não toca sozinho
+  Future<void> tocarFila(
+    List<MusicaModel> fila,
+    int indice, {
+    bool autoPlay = true,
+    Duration? posicaoInicial,
+  }) async {
     final pedido = ++_pedido;
     _falhasSeguidas = 0;
     _ultimaFalha = null;
@@ -65,13 +89,18 @@ class PlayerService extends ChangeNotifier {
     _indice = indice;
     notifyListeners();
     try {
-      await _player.setAudioSources([
-        for (final m in _fila) AudioSource.file(m.caminho, tag: _mediaItem(m)),
-      ], initialIndex: indice);
+      await _player.setAudioSources(
+        [
+          for (final m in _fila)
+            AudioSource.file(m.caminho, tag: _mediaItem(m)),
+        ],
+        initialIndex: indice,
+        initialPosition: posicaoInicial,
+      );
       if (pedido != _pedido) return;
       await _aplicarModos();
       if (pedido != _pedido) return;
-      unawaited(_player.play());
+      if (autoPlay) unawaited(_player.play());
       // EQ depois do play: se o aparelho não tiver EQ, a música toca mesmo assim
       final preparar = aoPrepararAudio;
       if (preparar != null) {
@@ -81,6 +110,7 @@ class PlayerService extends ChangeNotifier {
               .catchError((Object _) {}),
         );
       }
+      await _salvarEstado();
     } catch (_) {
       if (pedido == _pedido) await _falhou(indice);
     }
@@ -96,9 +126,58 @@ class PlayerService extends ChangeNotifier {
     }
     if (_player.playing) {
       await _player.pause();
+      unawaited(_salvarEstado());
     } else {
       unawaited(_player.play());
     }
+  }
+
+  // Chamado pelo nativo (TaskRemovedService.kt) quando o app é removido dos
+  // recentes: diferente de alternarPlayPause, nunca recomeça a fila
+  Future<void> pausarAoFecharApp() async {
+    if (_playerCriado == null || !_player.playing) return;
+    await _player.pause();
+    unawaited(_salvarEstado());
+  }
+
+  // Lê a última fila salva e carrega ela pausada, na posição em que estava
+  // (sem tocar sozinho: o app foi encerrado de propósito ao ser fechado)
+  Future<void> restaurarUltimaFila(List<MusicaModel> todasMusicas) async {
+    if (_restaurado || atual != null) return;
+    _restaurado = true;
+    final prefs = await SharedPreferences.getInstance();
+    final ids = prefs.getStringList(_chaveFilaIds);
+    final indice = prefs.getInt(_chaveFilaIndice);
+    if (ids == null || ids.isEmpty || indice == null) return;
+    final porId = {for (final m in todasMusicas) m.id: m};
+    final fila = [
+      for (final id in ids)
+        if (porId[int.tryParse(id)] != null) porId[int.parse(id)]!,
+    ];
+    if (indice >= fila.length) return;
+    final posicaoMs = prefs.getInt(_chaveFilaPosicaoMs) ?? 0;
+    await tocarFila(
+      fila,
+      indice,
+      autoPlay: false,
+      posicaoInicial: Duration(milliseconds: posicaoMs),
+    );
+  }
+
+  Future<void> _salvarEstado() async {
+    final prefs = await SharedPreferences.getInstance();
+    if (_fila.isEmpty || _indice == null) {
+      await prefs.remove(_chaveFilaIds);
+      await prefs.remove(_chaveFilaIndice);
+      await prefs.remove(_chaveFilaPosicaoMs);
+      return;
+    }
+    await prefs.setStringList(
+      _chaveFilaIds,
+      [for (final m in _fila) '${m.id}'],
+    );
+    await prefs.setInt(_chaveFilaIndice, _indice!);
+    await prefs.setInt(_chaveFilaPosicaoMs, _player.position.inMilliseconds);
   }
 
   Future<void> proxima() async {
@@ -167,6 +246,7 @@ class PlayerService extends ChangeNotifier {
         if (indice == null || indice == _indice) return;
         _indice = indice;
         notifyListeners();
+        unawaited(_salvarEstado());
       }),
     );
     _inscricoes.add(
@@ -215,6 +295,7 @@ class PlayerService extends ChangeNotifier {
 
   @override
   void dispose() {
+    _temporizadorSalvar?.cancel();
     for (final i in _inscricoes) {
       i.cancel();
     }

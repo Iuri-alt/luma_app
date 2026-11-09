@@ -28,17 +28,25 @@ Future<void> main() async {
     nativo: EqualizadorAndroid(equalizador),
     configuracoes: configuracoesService,
   );
+  final playerService = PlayerService(
+    configuracoes: configuracoesService,
+    criarPlayer: () =>
+        AudioPlayer(audioPipeline: AudioPipeline(androidAudioEffects: [equalizador])),
+    aoPrepararAudio: equalizadorService.preparar,
+  );
+  // TaskRemovedService.kt avisa por aqui quando o app sai dos recentes
+  const MethodChannel('com.luma.player/ciclo_vida').setMethodCallHandler((
+    chamada,
+  ) async {
+    if (chamada.method == 'appRemovidoDosRecentes') {
+      await playerService.pausarAoFecharApp();
+    }
+  });
   runApp(
     MyApp(
       musicaService: MusicaService(),
       pastaService: pastaService,
-      playerService: PlayerService(
-        configuracoes: configuracoesService,
-        criarPlayer: () => AudioPlayer(
-          audioPipeline: AudioPipeline(androidAudioEffects: [equalizador]),
-        ),
-        aoPrepararAudio: equalizadorService.preparar,
-      ),
+      playerService: playerService,
       configuracoesService: configuracoesService,
       equalizadorService: equalizadorService,
     ),

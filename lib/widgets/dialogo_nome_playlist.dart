@@ -1,5 +1,47 @@
 import 'package:flutter/material.dart';
+import 'package:luma_app/services/pasta_service.dart';
 import 'package:luma_app/theme/app_colors.dart';
+
+// Mostra as playlists existentes + "Nova playlist" e devolve o id escolhido
+// (cria a playlist se for o caso). Devolve null se cancelar.
+Future<String?> escolherPlaylist(
+  BuildContext context,
+  PastaService pastaService, {
+  String? excluirId,
+}) async {
+  final playlists = pastaService.playlists
+      .where((p) => p.id != excluirId)
+      .toList();
+  final escolha = await showModalBottomSheet<String>(
+    context: context,
+    builder: (context) => SafeArea(
+      child: ListView(
+        shrinkWrap: true,
+        children: [
+          ListTile(
+            leading: Icon(Icons.add, color: AppColors.textSecondary),
+            title: Text(
+              'Nova playlist',
+              style: TextStyle(color: AppColors.textPrimary),
+            ),
+            onTap: () => Navigator.pop(context, ''),
+          ),
+          for (final p in playlists)
+            ListTile(
+              leading: Icon(Icons.queue_music, color: AppColors.textSecondary),
+              title: Text(p.nome, style: TextStyle(color: AppColors.textPrimary)),
+              onTap: () => Navigator.pop(context, p.id),
+            ),
+        ],
+      ),
+    ),
+  );
+  if (escolha == null || !context.mounted) return null;
+  if (escolha.isNotEmpty) return escolha;
+  final nome = await pedirNomePlaylist(context);
+  if (nome == null) return null;
+  return (await pastaService.criar(nome)).id;
+}
 
 // Pede o nome de uma playlist. Devolve null se cancelar.
 // O botão de confirmar fica desabilitado enquanto o nome estiver vazio.

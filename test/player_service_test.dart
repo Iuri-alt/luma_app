@@ -18,6 +18,8 @@ class _PlayerFalso extends Fake implements AudioPlayer {
   bool falharCarga = false;
   final loops = <LoopMode>[];
   final embaralhar = <bool>[];
+  int? indiceInicialUsado;
+  Duration? posicaoInicialUsada;
 
   @override
   Future<void> setLoopMode(LoopMode mode) async {
@@ -45,6 +47,12 @@ class _PlayerFalso extends Fake implements AudioPlayer {
   bool tocandoAgora = false;
   @override
   bool get playing => tocandoAgora;
+  int pausas = 0;
+  @override
+  Future<void> pause() async {
+    pausas++;
+    tocandoAgora = false;
+  }
   ProcessingState estadoAgora = ProcessingState.ready;
   @override
   ProcessingState get processingState => estadoAgora;
@@ -80,6 +88,8 @@ class _PlayerFalso extends Fake implements AudioPlayer {
     Duration? initialPosition,
     ShuffleOrder? shuffleOrder,
   }) async {
+    indiceInicialUsado = initialIndex;
+    posicaoInicialUsada = initialPosition;
     if (falharCarga) {
       erros.add(PlayerException(1, 'não abre', initialIndex));
       throw PlayerException(1, 'não abre', initialIndex);
@@ -291,4 +301,70 @@ void main() {
       expect(falso.buscas, isEmpty);
     },
   );
+
+  test('tocarFila com autoPlay: false carrega mas não toca', () async {
+    final falso = _PlayerFalso();
+    final service = PlayerService(player: falso, configuracoes: config);
+    await service.tocarFila(
+      [musicaFalsa(1, 'A')],
+      0,
+      autoPlay: false,
+      posicaoInicial: const Duration(seconds: 30),
+    );
+    expect(falso.plays, 0);
+    expect(service.atual!.id, 1);
+    expect(falso.posicaoInicialUsada, const Duration(seconds: 30));
+  });
+
+  test('restaurarUltimaFila carrega a fila salva pausada', () async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setStringList('luma_fila_ids', ['1', '2']);
+    await prefs.setInt('luma_fila_indice', 1);
+    await prefs.setInt('luma_fila_posicao_ms', 15000);
+    final falso = _PlayerFalso();
+    final service = PlayerService(player: falso, configuracoes: config);
+
+    await service.restaurarUltimaFila([musicaFalsa(1, 'A'), musicaFalsa(2, 'B')]);
+
+    expect(service.atual!.id, 2);
+    expect(falso.plays, 0);
+    expect(falso.indiceInicialUsado, 1);
+    expect(falso.posicaoInicialUsada, const Duration(milliseconds: 15000));
+  });
+
+  test('restaurarUltimaFila não faz nada sem estado salvo', () async {
+    final falso = _PlayerFalso();
+    final service = PlayerService(player: falso, configuracoes: config);
+    await service.restaurarUltimaFila([musicaFalsa(1, 'A')]);
+    expect(service.atual, isNull);
+  });
+
+  test('tocarFila salva a fila para restaurar depois', () async {
+    final falso = _PlayerFalso();
+    final service = PlayerService(player: falso, configuracoes: config);
+    await service.tocarFila([musicaFalsa(1, 'A'), musicaFalsa(2, 'B')], 1);
+
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getStringList('luma_fila_ids'), ['1', '2']);
+    expect(prefs.getInt('luma_fila_indice'), 1);
+  });
+
+  test('pausarAoFecharApp pausa quando está tocando', () async {
+    final falso = _PlayerFalso();
+    final service = PlayerService(player: falso, configuracoes: config);
+    await service.tocarFila([musicaFalsa(1, 'A')], 0);
+    falso.tocandoAgora = true;
+
+    await service.pausarAoFecharApp();
+
+    expect(falso.pausas, 1);
+    expect(falso.tocandoAgora, isFalse);
+  });
+
+  test('pausarAoFecharApp não faz nada sem música tocando', () async {
+    final falso = _PlayerFalso();
+    final service = PlayerService(player: falso, configuracoes: config);
+    await service.pausarAoFecharApp();
+    expect(falso.pausas, 0);
+  });
 }

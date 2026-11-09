@@ -25,6 +25,10 @@ class CapaWidget extends StatelessWidget {
       color: AppColors.gray,
       child: Icon(icone, color: AppColors.textSecondary, size: tamanho * 0.5),
     );
+    // Pede a imagem no tamanho físico real da tela (considerando a densidade
+    // de pixels do aparelho), senão ela vem pequena e sai borrada ao esticar
+    final densidade = MediaQuery.devicePixelRatioOf(context);
+    final tamanhoFisico = (tamanho * densidade).round().clamp(100, 1000);
     return ClipRRect(
       borderRadius: BorderRadius.circular(8),
       child: SizedBox(
@@ -37,7 +41,9 @@ class CapaWidget extends StatelessWidget {
           artworkHeight: tamanho,
           artworkBorder: BorderRadius.zero,
           artworkFit: BoxFit.cover,
-          size: (tamanho * 3).round().clamp(100, 1000),
+          artworkQuality: FilterQuality.high,
+          size: tamanhoFisico,
+          quality: 100,
           keepOldArtwork: true,
           nullArtworkWidget: semCapa,
           errorBuilder: (_, _, _) => semCapa,
