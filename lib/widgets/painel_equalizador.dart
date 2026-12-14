@@ -1,7 +1,8 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:luma_app/functions/luma_functions.dart';
 import 'package:luma_app/services/equalizador_service.dart';
 import 'package:luma_app/theme/app_colors.dart';
+import 'package:luma_app/widgets/botoes.dart';
 
 // Liga/desliga, predefinições e uma barra por banda do aparelho
 class PainelEqualizador extends StatelessWidget {
@@ -29,7 +30,7 @@ class PainelEqualizador extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             _buildLigado(eq),
-            const SizedBox(height: 8),
+            const SizedBox(height: 14),
             _buildPresets(eq),
             const SizedBox(height: 16),
             _buildBandas(eq),
@@ -45,11 +46,15 @@ class PainelEqualizador extends StatelessWidget {
       children: [
         Text(
           eq.ligado ? 'Ligado' : 'Desligado',
-          style: TextStyle(color: AppColors.textPrimary, fontSize: 15),
+          style: TextStyle(
+            color: AppColors.textPrimary,
+            fontSize: 14,
+            fontWeight: FontWeight.w600,
+          ),
         ),
-        Switch(
-          value: eq.ligado,
-          activeThumbColor: AppColors.primary,
+        InterruptorLuma(
+          rotulo: 'Equalizador',
+          ligado: eq.ligado,
           onChanged: eq.definirLigado,
         ),
       ],
@@ -61,24 +66,17 @@ class PainelEqualizador extends StatelessWidget {
   // =========================
   Widget _buildPresets(EqualizadorService eq) {
     return Wrap(
-      spacing: 8,
-      runSpacing: 8,
+      spacing: 6,
+      runSpacing: 6,
       children: [
         for (final nome in [...presetsEq, 'Personalizado'])
-          ChoiceChip(
-            label: Text(nome),
-            selected: eq.preset == nome,
-            selectedColor: AppColors.primary,
-            backgroundColor: AppColors.surface,
-            labelStyle: TextStyle(
-              color: eq.preset == nome
-                  ? AppColors.white
-                  : AppColors.textPrimary,
-            ),
-            showCheckmark: false,
-            onSelected: nome == 'Personalizado'
+          Etiqueta(
+            texto: nome,
+            ligada: eq.preset == nome,
+            alaranjada: true,
+            onTap: nome == 'Personalizado'
                 ? null
-                : (_) => eq.escolherPreset(nome),
+                : () => eq.escolherPreset(nome),
           ),
       ],
     );
@@ -110,9 +108,9 @@ class PainelEqualizador extends StatelessWidget {
                     child: SliderTheme(
                       data: SliderThemeData(
                         activeTrackColor: AppColors.primary,
-                        inactiveTrackColor: AppColors.gray,
-                        thumbColor: AppColors.primary,
-                        trackHeight: 3,
+                        inactiveTrackColor: AppColors.veu(0.14),
+                        thumbColor: AppColors.textPrimary,
+                        trackHeight: 4,
                       ),
                       child: Slider(
                         value: eq.ganhos[i],

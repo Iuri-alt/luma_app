@@ -3,14 +3,23 @@ import 'dart:math' as math;
 import '../models/album_dispositivo_model.dart';
 import '../models/musica_model.dart';
 import '../models/pasta_model.dart';
+import '../services/configuracoes_service.dart' show OrdemBiblioteca;
+import '../services/dispositivo_service.dart' show DetalhesAudio;
 
+// 3:42, 12:05 ou 1:02:03
 String formatarDuracao(Duration duracao) {
-  final minutos = duracao.inMinutes;
-  final segundos = duracao.inSeconds % 60;
-  final doisDigitosMinutos = minutos.toString().padLeft(2, '0');
-  final doisDigitosSegundos = segundos.toString().padLeft(2, '0');
-  return '$doisDigitosMinutos:$doisDigitosSegundos';
+  String dois(int n) => n.toString().padLeft(2, '0');
+  final horas = duracao.inHours;
+  final minutos = duracao.inMinutes % 60;
+  final segundos = dois(duracao.inSeconds % 60);
+  return horas > 0
+      ? '$horas:${dois(minutos)}:$segundos'
+      : '$minutos:$segundos';
 }
+
+// '1 faixa', '12 faixas'
+String contar(int n, String singular, [String? plural]) =>
+    '$n ${n == 1 ? singular : plural ?? '${singular}s'}';
 
 const _acentos = {
   'á': 'a',
@@ -46,32 +55,6 @@ String normalizarTexto(String texto) {
     buffer.write(_acentos[letra] ?? letra);
   }
   return buffer.toString();
-}
-
-// Agrupa pela primeira letra (sem acento). Número/símbolo vai em '#', por último.
-Map<String, List<T>> agruparPorLetra<T>(
-  List<T> itens,
-  String Function(T) nome,
-) {
-  final grupos = <String, List<T>>{};
-  for (final item in itens) {
-    final normalizado = normalizarTexto(nome(item).trim());
-    final primeira = normalizado.isEmpty ? '' : normalizado[0].toUpperCase();
-    final chave = RegExp(r'^[A-Z]$').hasMatch(primeira) ? primeira : '#';
-    grupos.putIfAbsent(chave, () => []).add(item);
-  }
-  for (final lista in grupos.values) {
-    lista.sort(
-      (a, b) => normalizarTexto(nome(a)).compareTo(normalizarTexto(nome(b))),
-    );
-  }
-  final chaves = grupos.keys.toList()
-    ..sort((a, b) {
-      if (a == '#') return 1;
-      if (b == '#') return -1;
-      return a.compareTo(b);
-    });
-  return {for (final c in chaves) c: grupos[c]!};
 }
 
 // Reencontra as músicas salvas no aparelho: pelo id, senão pelos metadados.
@@ -189,4 +172,104 @@ String formatarFrequencia(double hz) {
       ? khz.round().toString()
       : khz.toStringAsFixed(1).replaceAll('.', ',');
   return '$texto kHz';
+}
+
+// =========================
+// FORMATO DO ARQUIVO
+// =========================
+const formatosConhecidos = ['FLAC', 'MP3', 'ALAC', 'AAC', 'OGG', 'WAV'];
+
+// kbps médio, calculado pelo tamanho do arquivo (0 = desconhecido)
+int bitrateMedio(MusicaModel m) =>
+    m.duracao <= 0 ? 0 : (m.tamanho * 8 / m.duracao).round();
+
+String formatoDe(MusicaModel m) {
+  final ponto = m.caminho.lastIndexOf('.');
+  if (ponto < 0) return '';
+  final extensao = m.caminho.substring(ponto + 1).toUpperCase();
+  return switch (extensao) {
+    // M4A guarda AAC ou ALAC. AAC não passa de ~320 kbps; ALAC fica bem acima
+    'M4A' || 'MP4' || 'M4B' => bitrateMedio(m) > 500 ? 'ALAC' : 'AAC',
+    'OPUS' || 'OGA' => 'OGG',
+    'WAVE' => 'WAV',
+    _ => extensao,
+  };
+}
+
+// 'FLAC · 24-bit / 96 kHz' ou 'MP3 · 320 kbps'
+String descreverTecnica(MusicaModel m, [DetalhesAudio? detalhes]) {
+  final formato = formatoDe(m);
+  final taxa = detalhes?.taxaAmostragem;
+  if (const ['FLAC', 'ALAC', 'WAV'].contains(formato) && taxa != null) {
+    final bits = detalhes?.bits;
+    return '$formato · ${bits == null ? '' : '$bits-bit / '}'
+        '${formatarFrequencia(taxa.toDouble())}';
+  }
+  final kbps = ((detalhes?.bitrate ?? 0) / 1000).round();
+  final valor = kbps > 0 ? kbps : bitrateMedio(m);
+  return [formato, if (valor > 0) '$valor kbps']
+      .where((p) => p.isNotEmpty)
+      .join(' · ');
+}
+
+// =========================
+// ORDEM DA BIBLIOTECA
+// =========================
+List<MusicaModel> ordenarMusicas(
+  List<MusicaModel> musicas,
+  OrdemBiblioteca ordem,
+) {
+  int porTitulo(MusicaModel a, MusicaModel b) =>
+      normalizarTexto(a.titulo).compareTo(normalizarTexto(b.titulo));
+  return List.of(musicas)..sort((a, b) {
+    final c = switch (ordem) {
+      OrdemBiblioteca.recentes => b.adicionadaEm.compareTo(a.adicionadaEm),
+      OrdemBiblioteca.nome => 0,
+      OrdemBiblioteca.artista => normalizarTexto(
+        a.artista,
+      ).compareTo(normalizarTexto(b.artista)),
+    };
+    return c != 0 ? c : porTitulo(a, b);
+  });
+}
+
+// Junta por chave mantendo a ordem em que cada grupo aparece
+Map<K, List<MusicaModel>> agruparMusicas<K>(
+  List<MusicaModel> musicas,
+  K Function(MusicaModel) chave,
+) {
+  final grupos = <K, List<MusicaModel>>{};
+  for (final m in musicas) {
+    grupos.putIfAbsent(chave(m), () => []).add(m);
+  }
+  return grupos;
+}
+
+// Iniciais grandes da capa sem imagem: 'Linhas Retas' -> 'LR', 'Grade 12' -> '12'
+String siglaDe(String nome) {
+  final palavras = nome.trim().split(RegExp(r'\s+'));
+  final numero = palavras.where((p) => RegExp(r'^\d{1,3}$').hasMatch(p));
+  if (numero.isNotEmpty) return numero.first;
+  final letras = palavras
+      .map((p) => p.replaceAll(RegExp(r'[^\p{L}\p{N}]', unicode: true), ''))
+      .where((p) => p.isNotEmpty)
+      .take(2)
+      .map((p) => String.fromCharCode(p.runes.first).toUpperCase())
+      .join();
+  return letras.isEmpty ? '?' : letras;
+}
+
+// 'Último scan: ontem'
+String descreverScan(DateTime? quando, DateTime agora) {
+  if (quando == null) return 'Nunca escaneado';
+  final dias = DateTime(
+    agora.year,
+    agora.month,
+    agora.day,
+  ).difference(DateTime(quando.year, quando.month, quando.day)).inDays;
+  return switch (dias) {
+    <= 0 => 'Último scan: hoje',
+    1 => 'Último scan: ontem',
+    _ => 'Último scan: há $dias dias',
+  };
 }

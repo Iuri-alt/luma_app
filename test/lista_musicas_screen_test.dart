@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:luma_app/lista_musicas_screen.dart';
 import 'package:luma_app/models/album_dispositivo_model.dart';
@@ -27,23 +27,23 @@ void main() {
     final musicas = MusicaServiceFalso(musicas: [musicaFalsa(10, 'Something')]);
     await tester.pumpWidget(
       MaterialApp(
-        home: ListaMusicasScreen.album(
-          album: _album,
+        home: ListaMusicasScreen(
+          origem: OrigemAlbum(_album),
           musicaService: musicas,
           pastaService: pastas,
           playerService: PlayerServiceFalso(),
-          aoIniciarReproducao: () {},
+          aoAbrirPlayer: () {},
         ),
       ),
     );
     await tester.pumpAndSettle();
     expect(find.text('Abbey Road'), findsOneWidget);
-    await tester.tap(find.byIcon(Icons.more_horiz));
+    await tester.tap(find.byTooltip('Opções de Something'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Favoritar'));
     await tester.pumpAndSettle();
     expect(pastas.ehFavorito(10), isTrue);
-    await tester.tap(find.byIcon(Icons.more_horiz));
+    await tester.tap(find.byTooltip('Opções de Something'));
     await tester.pumpAndSettle();
     expect(find.text('Desfavoritar'), findsOneWidget);
     expect(find.text('Remover da playlist'), findsNothing);
@@ -56,18 +56,18 @@ void main() {
     await pastas.adicionarMusica(p.id, musica);
     await tester.pumpWidget(
       MaterialApp(
-        home: ListaMusicasScreen.pasta(
-          pastaId: p.id,
+        home: ListaMusicasScreen(
+          origem: OrigemPlaylist(p.id),
           musicaService: MusicaServiceFalso(musicas: [musica]),
           pastaService: pastas,
           playerService: PlayerServiceFalso(),
-          aoIniciarReproducao: () {},
+          aoAbrirPlayer: () {},
         ),
       ),
     );
     await tester.pumpAndSettle();
     expect(find.text('Something'), findsOneWidget);
-    await tester.tap(find.byIcon(Icons.more_horiz));
+    await tester.tap(find.byTooltip('Opções de Something'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Remover da playlist'));
     await tester.pumpAndSettle();
@@ -79,19 +79,19 @@ void main() {
     final p = await pastas.criar('Treino');
     await tester.pumpWidget(
       MaterialApp(
-        home: ListaMusicasScreen.album(
-          album: _album,
+        home: ListaMusicasScreen(
+          origem: OrigemAlbum(_album),
           musicaService: MusicaServiceFalso(
             musicas: [musicaFalsa(10, 'Something')],
           ),
           pastaService: pastas,
           playerService: PlayerServiceFalso(),
-          aoIniciarReproducao: () {},
+          aoAbrirPlayer: () {},
         ),
       ),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.byIcon(Icons.more_horiz));
+    await tester.tap(find.byTooltip('Opções de Something'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Adicionar à playlist'));
     await tester.pumpAndSettle();
@@ -100,13 +100,13 @@ void main() {
     expect(pastas.pasta(p.id)!.musicas.single.id, 10);
   });
 
-  testWidgets('tocar chama tocarFila com índice certo e avisa', (tester) async {
+  testWidgets('tocar usa a lista como fila e o mini player abre a tela', (tester) async {
     final player = PlayerServiceFalso();
     var avisou = false;
     await tester.pumpWidget(
       MaterialApp(
-        home: ListaMusicasScreen.album(
-          album: _album,
+        home: ListaMusicasScreen(
+          origem: OrigemAlbum(_album),
           musicaService: MusicaServiceFalso(
             musicas: [
               musicaFalsa(1, 'A primeira'),
@@ -115,15 +115,17 @@ void main() {
           ),
           pastaService: await _pastas(),
           playerService: player,
-          aoIniciarReproducao: () => avisou = true,
+          aoAbrirPlayer: () => avisou = true,
         ),
       ),
     );
     await tester.pumpAndSettle();
     await tester.tap(find.text('B segunda'));
-    await tester.pumpAndSettle();
+    await tester.pump();
     expect(player.indiceTocado, 1);
     expect(player.filaTocada!.length, 2);
+    expect(avisou, isFalse);
+    await tester.tap(find.text('B segunda').last);
     expect(avisou, isTrue);
   });
 }

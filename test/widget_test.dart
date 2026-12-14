@@ -1,9 +1,11 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:luma_app/biblioteca_screen.dart';
+import 'package:luma_app/fila_screen.dart';
 import 'package:luma_app/main.dart';
 import 'package:luma_app/main_screen.dart';
+import 'package:luma_app/reproducao_screen.dart';
 import 'package:luma_app/services/configuracoes_service.dart';
 import 'package:luma_app/services/equalizador_service.dart';
 import 'package:luma_app/services/pasta_service.dart';
@@ -42,7 +44,7 @@ void main() {
     await _montar(tester);
     expect(find.text('Login'), findsNothing);
     expect(find.byType(MainScreen), findsOneWidget);
-    expect(find.text('BIBLIOTECA'), findsOneWidget);
+    expect(find.text('Biblioteca'), findsNWidgets(2));
     final navigator = tester.state<NavigatorState>(
       find.byType(Navigator).first,
     );
@@ -79,5 +81,44 @@ void main() {
     await config.definirTemaEscuro(false);
     await tester.pumpAndSettle();
     expect(estilo().statusBarIconBrightness, Brightness.dark);
+  });
+
+  testWidgets('abas de baixo, Fila por cima e botão voltar', (tester) async {
+    await _montar(tester);
+    await tester.tap(find.text('Fila'));
+    await tester.pumpAndSettle();
+    expect(find.byType(FilaScreen), findsOneWidget);
+    await tester.tap(find.byTooltip('Fechar'));
+    await tester.pumpAndSettle();
+    expect(find.byType(FilaScreen), findsNothing);
+
+    await tester.tap(find.text('Pastas').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Escanear biblioteca'), findsOneWidget);
+    // Voltar do Android vai para a Biblioteca em vez de sair
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('Escanear biblioteca'), findsNothing);
+  });
+
+  testWidgets('tocar mostra o mini player, que abre a reprodução', (
+    tester,
+  ) async {
+    await _montar(tester);
+    expect(find.byTooltip('Próxima'), findsNothing);
+    await tester.tap(find.text('Come Together'));
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.byTooltip('Próxima'), findsOneWidget);
+    await tester.tap(find.text('Come Together').last);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.byType(ReproducaoScreen), findsOneWidget);
+  });
+
+  testWidgets('letra do topo abre as configurações', (tester) async {
+    await _montar(tester);
+    await tester.tap(find.byTooltip('Configurações'));
+    await tester.pumpAndSettle();
+    expect(find.text('Armazenamento'), findsOneWidget);
   });
 }

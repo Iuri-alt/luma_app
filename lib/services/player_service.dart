@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:just_audio/just_audio.dart';
@@ -8,7 +9,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../models/musica_model.dart';
 import 'configuracoes_service.dart';
 
-// Toca a fila atual (álbum ou playlist de onde a música foi aberta)
+// Toca a fila atual. A ordem de _fila é sempre a ordem em que as músicas vão
+// tocar: o aleatório embaralha a própria lista em vez de usar o do just_audio,
+// para a tela Fila mostrar (e deixar arrastar) o que vem a seguir de verdade.
 class PlayerService extends ChangeNotifier {
   static const mensagemErro = 'Não foi possível tocar esta música';
 
@@ -36,6 +39,9 @@ class PlayerService extends ChangeNotifier {
   final List<StreamSubscription<dynamic>> _inscricoes = [];
 
   List<MusicaModel> _fila = [];
+  // Ordem antes de embaralhar, para desfazer quando o aleatório desliga
+  List<MusicaModel> _ordemOriginal = [];
+  final _sorteio = Random();
   int? _indice;
   bool _tocando = false;
   // Aumenta a cada pedido; pedidos antigos que terminam depois são ignorados
@@ -66,8 +72,24 @@ class PlayerService extends ChangeNotifier {
 
   MusicaModel? get atual =>
       _indice != null && _indice! < _fila.length ? _fila[_indice!] : null;
+  // O que ainda vai tocar depois da atual
+  List<MusicaModel> get proximas {
+    final indice = _indice;
+    return indice == null ? const [] : _fila.sublist(indice + 1);
+  }
+
+  // Considera o repetir fila, que volta para a primeira
+  MusicaModel? get aSeguir {
+    final seguintes = proximas;
+    if (seguintes.isNotEmpty) return seguintes.first;
+    return repetir == ModoRepetir.desligado || _fila.isEmpty
+        ? null
+        : _fila.first;
+  }
+
   bool get tocando => _tocando;
   Stream<Duration> get posicao => _player.positionStream;
+  Duration get posicaoAgora => _playerCriado?.position ?? Duration.zero;
   Duration get duracaoAtual =>
       _player.duration ?? Duration(milliseconds: atual?.duracao ?? 0);
   Stream<String> get erros => _erros.stream;
@@ -85,20 +107,30 @@ class PlayerService extends ChangeNotifier {
     final pedido = ++_pedido;
     _falhasSeguidas = 0;
     _ultimaFalha = null;
-    _fila = List.of(fila);
+    _ordemOriginal = List.of(fila);
+    // A fila restaurada (autoPlay: false) já foi salva na ordem embaralhada
+    if (aleatorio && autoPlay) {
+      final escolhida = fila[indice];
+      _fila = [
+        escolhida,
+        ...List.of(fila)
+          ..removeAt(indice)
+          ..shuffle(_sorteio),
+      ];
+      indice = 0;
+    } else {
+      _fila = List.of(fila);
+    }
     _indice = indice;
     notifyListeners();
     try {
       await _player.setAudioSources(
-        [
-          for (final m in _fila)
-            AudioSource.file(m.caminho, tag: _mediaItem(m)),
-        ],
+        _fila.map(_fonte).toList(),
         initialIndex: indice,
         initialPosition: posicaoInicial,
       );
       if (pedido != _pedido) return;
-      await _aplicarModos();
+      await _player.setLoopMode(_loopMode(repetir));
       if (pedido != _pedido) return;
       if (autoPlay) unawaited(_player.play());
       // EQ depois do play: se o aparelho não tiver EQ, a música toca mesmo assim
@@ -116,11 +148,127 @@ class PlayerService extends ChangeNotifier {
     }
   }
 
+  // =========================
+  // FILA
+  // =========================
+  Future<void> tocarTudo(List<MusicaModel> musicas) async {
+    if (musicas.isEmpty) return;
+    if (aleatorio) await _configuracoes.definirAleatorio(false);
+    await tocarFila(musicas, 0);
+  }
+
+  Future<void> tocarEmbaralhado(List<MusicaModel> musicas) async {
+    if (musicas.isEmpty) return;
+    if (!aleatorio) await _configuracoes.definirAleatorio(true);
+    await tocarFila(musicas, _sorteio.nextInt(musicas.length));
+  }
+
+  // Toque em uma faixa solta: pula até ela se já está na fila, senão encaixa
+  // depois da atual. Sem fila nenhuma, a lista da tela vira a fila.
+  Future<void> tocarDaLista(List<MusicaModel> lista, int indice) async {
+    if (atual == null) return tocarFila(lista, indice);
+    final musica = lista[indice];
+    final posicao = _fila.indexWhere((m) => m.id == musica.id);
+    if (posicao >= 0) return _tocarIndice(posicao);
+    await tocarEmSeguida(musica);
+    await _tocarIndice(_indice! + 1);
+  }
+
+  // i conta a partir da primeira de proximas
+  Future<void> tocarProxima(int i) => _tocarIndice(_indice! + 1 + i);
+
+  Future<void> _tocarIndice(int indice) async {
+    _indice = indice;
+    notifyListeners();
+    await _player.seek(Duration.zero, index: indice);
+    unawaited(_player.play());
+    unawaited(_salvarEstado());
+  }
+
+  Future<void> tocarEmSeguida(MusicaModel musica) async {
+    final indice = _indice;
+    if (atual == null || indice == null) return tocarFila([musica], 0);
+    if (atual!.id == musica.id) return;
+    final jaNaFila = proximas.indexWhere((m) => m.id == musica.id);
+    if (jaNaFila >= 0) return moverProxima(jaNaFila, 0);
+    await _inserir(indice + 1, musica);
+  }
+
+  Future<void> adicionarAFila(MusicaModel musica) async {
+    if (atual == null) return tocarFila([musica], 0);
+    await _inserir(_fila.length, musica);
+  }
+
+  Future<void> _inserir(int indice, MusicaModel musica) async {
+    _fila.insert(indice, musica);
+    _ordemOriginal.add(musica);
+    notifyListeners();
+    await _player.insertAudioSource(indice, _fonte(musica));
+    unawaited(_salvarEstado());
+  }
+
+  Future<void> moverProxima(int de, int para) async {
+    if (de == para) return;
+    final base = _indice! + 1;
+    _fila.insert(base + para, _fila.removeAt(base + de));
+    notifyListeners();
+    await _player.moveAudioSource(base + de, base + para);
+    unawaited(_salvarEstado());
+  }
+
+  Future<void> removerProxima(int i) async {
+    final indice = _indice! + 1 + i;
+    final removida = _fila.removeAt(indice);
+    _ordemOriginal.remove(removida);
+    notifyListeners();
+    await _player.removeAudioSourceAt(indice);
+    unawaited(_salvarEstado());
+  }
+
+  // Deixa só a música atual, sem interromper ela
+  Future<void> limparFila() async {
+    final indice = _indice;
+    final musica = atual;
+    if (musica == null || indice == null) return;
+    final total = _fila.length;
+    _fila = [musica];
+    _ordemOriginal = [musica];
+    _indice = 0;
+    notifyListeners();
+    if (indice + 1 < total) {
+      await _player.removeAudioSourceRange(indice + 1, total);
+    }
+    if (indice > 0) await _player.removeAudioSourceRange(0, indice);
+    unawaited(_salvarEstado());
+  }
+
+  // Troca tudo que vem depois da atual, sem interromper ela
+  Future<void> _trocarProximas(List<MusicaModel> novas) async {
+    final indice = _indice;
+    if (atual == null || indice == null) return;
+    final total = _fila.length;
+    _fila = [..._fila.take(indice + 1), ...novas];
+    notifyListeners();
+    if (indice + 1 < total) {
+      await _player.removeAudioSourceRange(indice + 1, total);
+    }
+    if (novas.isNotEmpty) {
+      await _player.addAudioSources(novas.map(_fonte).toList());
+    }
+    unawaited(_salvarEstado());
+  }
+
+  List<MusicaModel> _naOrdemOriginal(List<MusicaModel> musicas) {
+    final posicao = {for (final (i, m) in _ordemOriginal.indexed) m.id: i};
+    return List.of(musicas)
+      ..sort((a, b) => (posicao[a.id] ?? 0).compareTo(posicao[b.id] ?? 0));
+  }
+
   Future<void> alternarPlayPause() async {
     if (atual == null) return;
-    // Fila acabou: recomeça da primeira (na ordem atual, com ou sem aleatório)
+    // Fila acabou: recomeça da primeira
     if (_player.processingState == ProcessingState.completed) {
-      await _player.seek(Duration.zero, index: _player.effectiveIndices.first);
+      await _player.seek(Duration.zero, index: 0);
       unawaited(_player.play());
       return;
     }
@@ -150,15 +298,24 @@ class PlayerService extends ChangeNotifier {
     final indice = prefs.getInt(_chaveFilaIndice);
     if (ids == null || ids.isEmpty || indice == null) return;
     final porId = {for (final m in todasMusicas) m.id: m};
-    final fila = [
-      for (final id in ids)
-        if (porId[int.tryParse(id)] != null) porId[int.parse(id)]!,
-    ];
-    if (indice >= fila.length) return;
+    // Arquivo apagado desde então sai da fila e muda a posição dos seguintes,
+    // então o índice salvo é contado só entre os que sobraram
+    final fila = <MusicaModel>[];
+    var indiceNovo = 0;
+    var atualExiste = false;
+    for (final (i, id) in ids.indexed) {
+      final musica = porId[int.tryParse(id)];
+      if (musica == null) continue;
+      if (i < indice) indiceNovo++;
+      if (i == indice) atualExiste = true;
+      fila.add(musica);
+    }
+    // A que estava tocando sumiu: não troca por outra sem o usuário pedir
+    if (!atualExiste) return;
     final posicaoMs = prefs.getInt(_chaveFilaPosicaoMs) ?? 0;
     await tocarFila(
       fila,
-      indice,
+      indiceNovo,
       autoPlay: false,
       posicaoInicial: Duration(milliseconds: posicaoMs),
     );
@@ -172,16 +329,21 @@ class PlayerService extends ChangeNotifier {
       await prefs.remove(_chaveFilaPosicaoMs);
       return;
     }
-    await prefs.setStringList(
-      _chaveFilaIds,
-      [for (final m in _fila) '${m.id}'],
-    );
+    await prefs.setStringList(_chaveFilaIds, [
+      for (final m in _fila) '${m.id}',
+    ]);
     await prefs.setInt(_chaveFilaIndice, _indice!);
     await prefs.setInt(_chaveFilaPosicaoMs, _player.position.inMilliseconds);
   }
 
   Future<void> proxima() async {
-    if (_player.hasNext) await _player.seekToNext();
+    if (_player.hasNext) {
+      await _player.seekToNext();
+    } else if (atual != null) {
+      // Última da fila: para e volta ao começo dela
+      await _player.pause();
+      await _player.seek(Duration.zero);
+    }
   }
 
   Future<void> anterior() async {
@@ -209,15 +371,13 @@ class PlayerService extends ChangeNotifier {
   Future<void> alternarAleatorio() async {
     final ligar = !aleatorio;
     await _configuracoes.definirAleatorio(ligar);
-    if (ligar) await _player.shuffle();
-    await _player.setShuffleModeEnabled(ligar);
+    // Só mexe no que ainda vai tocar; a atual continua sem cortar
+    await _trocarProximas(
+      ligar
+          ? (List.of(proximas)..shuffle(_sorteio))
+          : _naOrdemOriginal(proximas),
+    );
     notifyListeners();
-  }
-
-  Future<void> _aplicarModos() async {
-    await _player.setLoopMode(_loopMode(repetir));
-    if (aleatorio) await _player.shuffle();
-    await _player.setShuffleModeEnabled(aleatorio);
   }
 
   LoopMode _loopMode(ModoRepetir modo) => switch (modo) {
@@ -227,6 +387,9 @@ class PlayerService extends ChangeNotifier {
     // mesma música. A repetição é feita em _ouvir, quando a música acaba.
     ModoRepetir.musica => LoopMode.all,
   };
+
+  AudioSource _fonte(MusicaModel m) =>
+      AudioSource.file(m.caminho, tag: _mediaItem(m));
 
   // Dados mostrados na notificação e na tela bloqueada
   MediaItem _mediaItem(MusicaModel m) => MediaItem(
