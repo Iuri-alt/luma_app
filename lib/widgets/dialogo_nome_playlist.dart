@@ -1,6 +1,8 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:luma_app/services/pasta_service.dart';
 import 'package:luma_app/theme/app_colors.dart';
+import 'package:luma_app/widgets/folha_opcoes.dart';
+import 'package:luma_app/widgets/icone_luma.dart';
 
 // Mostra as playlists existentes + "Nova playlist" e devolve o id escolhido
 // (cria a playlist se for o caso). Devolve null se cancelar.
@@ -12,30 +14,10 @@ Future<String?> escolherPlaylist(
   final playlists = pastaService.playlists
       .where((p) => p.id != excluirId)
       .toList();
-  final escolha = await showModalBottomSheet<String>(
-    context: context,
-    builder: (context) => SafeArea(
-      child: ListView(
-        shrinkWrap: true,
-        children: [
-          ListTile(
-            leading: Icon(Icons.add, color: AppColors.textSecondary),
-            title: Text(
-              'Nova playlist',
-              style: TextStyle(color: AppColors.textPrimary),
-            ),
-            onTap: () => Navigator.pop(context, ''),
-          ),
-          for (final p in playlists)
-            ListTile(
-              leading: Icon(Icons.queue_music, color: AppColors.textSecondary),
-              title: Text(p.nome, style: TextStyle(color: AppColors.textPrimary)),
-              onTap: () => Navigator.pop(context, p.id),
-            ),
-        ],
-      ),
-    ),
-  );
+  final escolha = await mostrarOpcoes(context, [
+    const Opcao('', Icone.adicionar, 'Nova playlist'),
+    for (final p in playlists) Opcao(p.id, Icone.fila, p.nome),
+  ], titulo: 'Adicionar à playlist');
   if (escolha == null || !context.mounted) return null;
   if (escolha.isNotEmpty) return escolha;
   final nome = await pedirNomePlaylist(context);
@@ -93,11 +75,7 @@ class _DialogoNomePlaylistState extends State<_DialogoNomePlaylist> {
   Widget build(BuildContext context) {
     final valido = _controller.text.trim().isNotEmpty;
     return AlertDialog(
-      backgroundColor: AppColors.surface,
-      title: Text(
-        widget.titulo,
-        style: TextStyle(color: AppColors.textPrimary),
-      ),
+      title: Text(widget.titulo),
       content: TextField(
         controller: _controller,
         autofocus: true,
@@ -105,6 +83,12 @@ class _DialogoNomePlaylistState extends State<_DialogoNomePlaylist> {
         decoration: InputDecoration(
           hintText: 'Nome da playlist',
           hintStyle: TextStyle(color: AppColors.textSecondary),
+          filled: true,
+          fillColor: AppColors.veu(0.06),
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(12),
+            borderSide: BorderSide.none,
+          ),
         ),
         onChanged: (_) => setState(() {}),
         onSubmitted: (_) => _confirmar(),
@@ -122,7 +106,8 @@ class _DialogoNomePlaylistState extends State<_DialogoNomePlaylist> {
           child: Text(
             widget.acao,
             style: TextStyle(
-              color: valido ? AppColors.primary : AppColors.gray,
+              color: valido ? AppColors.destaque : AppColors.apagado,
+              fontWeight: FontWeight.w700,
             ),
           ),
         ),

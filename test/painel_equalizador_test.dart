@@ -1,7 +1,8 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:luma_app/services/configuracoes_service.dart';
 import 'package:luma_app/services/equalizador_service.dart';
+import 'package:luma_app/widgets/botoes.dart';
 import 'package:luma_app/widgets/painel_equalizador.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -41,7 +42,7 @@ void main() {
     expect(find.text('60 Hz'), findsOneWidget);
     expect(find.text('3,6 kHz'), findsOneWidget);
     expect(find.text('14 kHz'), findsOneWidget);
-    await tester.tap(find.byType(Switch));
+    await tester.tap(find.byType(InterruptorLuma));
     await tester.pump();
     expect(eq.ligado, isTrue);
     await tester.tap(find.text('Rock'));

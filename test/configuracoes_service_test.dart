@@ -25,6 +25,14 @@ void main() {
     await a.definirTemaEscuro(false);
     await a.definirAleatorio(true);
     await a.definirRepetir(ModoRepetir.musica);
+    await a.definirOrdem(OrdemBiblioteca.artista);
+    await a.definirFiltros(
+      pastasIncluidas: {'/a'},
+      pastasIgnoradas: {'/b'},
+      formatosDesligados: {'OGG'},
+      ignorarCurtos: false,
+    );
+    await a.registrarScan(DateTime(2026, 5, 10));
     await a.definirEq(ligado: true, preset: 'Rock', ganhos: [5, 2, -2, 2, 5]);
 
     final b = ConfiguracoesService();
@@ -32,6 +40,12 @@ void main() {
     expect(b.temaEscuro, isFalse);
     expect(b.aleatorio, isTrue);
     expect(b.repetir, ModoRepetir.musica);
+    expect(b.ordem, OrdemBiblioteca.artista);
+    expect(b.filtros.pastasIncluidas, {'/a'});
+    expect(b.filtros.pastasIgnoradas, {'/b'});
+    expect(b.filtros.formatosDesligados, {'OGG'});
+    expect(b.filtros.ignorarCurtos, isFalse);
+    expect(b.ultimoScan, DateTime(2026, 5, 10));
     expect(b.eqLigado, isTrue);
     expect(b.eqPreset, 'Rock');
     expect(b.eqGanhos, [5, 2, -2, 2, 5]);

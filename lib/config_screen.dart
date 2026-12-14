@@ -1,9 +1,12 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:luma_app/functions/luma_functions.dart';
 import 'package:luma_app/services/configuracoes_service.dart';
 import 'package:luma_app/services/equalizador_service.dart';
 import 'package:luma_app/services/musica_service.dart';
 import 'package:luma_app/theme/app_colors.dart';
+import 'package:luma_app/widgets/botoes.dart';
+import 'package:luma_app/widgets/icone_luma.dart';
+import 'package:luma_app/widgets/linhas_biblioteca.dart';
 import 'package:luma_app/widgets/painel_equalizador.dart';
 
 class ConfigScreen extends StatefulWidget {
@@ -67,24 +70,26 @@ class _ConfigScreenState extends State<ConfigScreen> {
   Widget _buildTela() {
     return Scaffold(
       backgroundColor: AppColors.background,
-      appBar: AppBar(
-        backgroundColor: AppColors.background,
-        elevation: 0,
-        title: Text(
-          'Configurações',
-          style: TextStyle(color: AppColors.textPrimary),
-        ),
-        iconTheme: IconThemeData(color: AppColors.textPrimary),
-      ),
       body: SafeArea(
         child: ListView(
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
           children: [
-            Container(
-              decoration: BoxDecoration(
-                color: AppColors.surface,
-                borderRadius: BorderRadius.circular(14),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: BotaoIcone(
+                icone: Icone.voltar,
+                rotulo: 'Voltar',
+                comFundo: true,
+                onPressed: () => Navigator.maybePop(context),
               ),
+            ),
+            const SizedBox(height: 12),
+            const TituloTela('Configurações'),
+            const SizedBox(height: 16),
+            Material(
+              color: AppColors.surface,
+              borderRadius: BorderRadius.circular(16),
+              clipBehavior: Clip.antiAlias,
               child: Column(
                 children: [
                   _buildEqTile(),
@@ -92,6 +97,8 @@ class _ConfigScreenState extends State<ConfigScreen> {
                   _buildThemeTile(),
                   _divider(),
                   _buildArmazenamentoTile(),
+                  _divider(),
+                  _buildLicencasTile(),
                 ],
               ),
             ),
@@ -101,94 +108,94 @@ class _ConfigScreenState extends State<ConfigScreen> {
     );
   }
 
-  Widget _divider() {
-    return Divider(
-      height: 1,
-      thickness: 1,
-      indent: 16,
-      color: AppColors.background,
+  Widget _divider() =>
+      Divider(height: 1, thickness: 1, color: AppColors.veu(0.06));
+
+  // Ícone, nome e algo à direita
+  Widget _buildLinha({
+    required Icone icone,
+    required String titulo,
+    required Widget lateral,
+    VoidCallback? onTap,
+  }) {
+    return InkWell(
+      onTap: onTap,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 60),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          child: Row(
+            children: [
+              IconeLuma(icone, cor: AppColors.destaque),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  titulo,
+                  style: TextStyle(
+                    color: AppColors.textPrimary,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              lateral,
+            ],
+          ),
+        ),
+      ),
     );
   }
+
+  Widget _textoLateral(String texto) => Text(
+    texto,
+    style: TextStyle(color: AppColors.textSecondary, fontSize: 13),
+  );
 
   // =========================
   // EQ — expansível (accordion)
   // =========================
   Widget _buildEqTile() {
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 200),
-      child: Column(
-        children: [
-          InkWell(
-            onTap: () => setState(() => _eqExpandido = !_eqExpandido),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(
-                    'EQ',
-                    style: TextStyle(
-                      color: AppColors.textPrimary,
-                      fontSize: 15,
-                    ),
-                  ),
-                  AnimatedRotation(
-                    turns: _eqExpandido ? 0.5 : 0,
-                    duration: const Duration(milliseconds: 200),
-                    child: Icon(
-                      Icons.keyboard_arrow_down,
-                      color: AppColors.textSecondary,
-                    ),
-                  ),
-                ],
-              ),
+    return Column(
+      children: [
+        _buildLinha(
+          icone: Icone.equalizador,
+          titulo: 'Equalizador',
+          onTap: () => setState(() => _eqExpandido = !_eqExpandido),
+          lateral: AnimatedRotation(
+            turns: _eqExpandido ? 0.5 : 0,
+            duration: const Duration(milliseconds: 200),
+            child: IconeLuma(Icone.baixo, tamanho: 18, cor: AppColors.apagado),
+          ),
+        ),
+        if (_eqExpandido)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+            child: PainelEqualizador(
+              equalizadorService: widget.equalizadorService,
             ),
           ),
-          if (_eqExpandido)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-              child: Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: AppColors.background,
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: PainelEqualizador(
-                  equalizadorService: widget.equalizadorService,
-                ),
-              ),
-            ),
-        ],
-      ),
+      ],
     );
   }
 
   // =========================
-  // TEMA — switch Dark/White
+  // TEMA — claro ou escuro
   // =========================
   Widget _buildThemeTile() {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+    final config = widget.configuracoesService;
+    return _buildLinha(
+      icone: Icone.lua,
+      titulo: 'Tema',
+      onTap: () => config.definirTemaEscuro(!config.temaEscuro),
+      lateral: Row(
         children: [
-          Text(
-            'Tema',
-            style: TextStyle(color: AppColors.textPrimary, fontSize: 15),
-          ),
-          Row(
-            children: [
-              Text(
-                widget.configuracoesService.temaEscuro ? 'Escuro' : 'Claro',
-                style: TextStyle(color: AppColors.textSecondary, fontSize: 14),
-              ),
-              const SizedBox(width: 8),
-              Switch(
-                value: widget.configuracoesService.temaEscuro,
-                activeThumbColor: AppColors.primary,
-                onChanged: widget.configuracoesService.definirTemaEscuro,
-              ),
-            ],
+          _textoLateral(config.temaEscuro ? 'Escuro' : 'Claro'),
+          const SizedBox(width: 10),
+          InterruptorLuma(
+            rotulo: 'Tema escuro',
+            ligado: config.temaEscuro,
+            onChanged: config.definirTemaEscuro,
           ),
         ],
       ),
@@ -199,21 +206,19 @@ class _ConfigScreenState extends State<ConfigScreen> {
   // ARMAZENAMENTO — total ocupado pelas músicas
   // =========================
   Widget _buildArmazenamentoTile() {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Text(
-            'Armazenamento',
-            style: TextStyle(color: AppColors.textPrimary, fontSize: 15),
-          ),
-          Text(
-            _armazenamento ?? '...',
-            style: TextStyle(color: AppColors.textSecondary, fontSize: 14),
-          ),
-        ],
-      ),
+    return _buildLinha(
+      icone: Icone.disco,
+      titulo: 'Armazenamento',
+      lateral: _textoLateral(_armazenamento ?? '...'),
+    );
+  }
+
+  Widget _buildLicencasTile() {
+    return _buildLinha(
+      icone: Icone.alerta,
+      titulo: 'Licenças',
+      onTap: () => showLicensePage(context: context, applicationName: 'Luma'),
+      lateral: IconeLuma(Icone.direita, tamanho: 18, cor: AppColors.apagado),
     );
   }
 }

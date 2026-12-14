@@ -6,7 +6,8 @@ plugins {
 
 android {
     namespace = "com.luma.player"
-    compileSdk = flutter.compileSdkVersion
+    // permission_handler 13 exige 37, o Flutter ainda usa 36
+    compileSdk = maxOf(flutter.compileSdkVersion, 37)
     ndkVersion = flutter.ndkVersion
 
     compileOptions {

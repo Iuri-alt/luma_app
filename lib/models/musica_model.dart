@@ -7,6 +7,10 @@ class MusicaModel {
   final int duracao;
   final int tamanho;
   final int? albumId;
+  // Quando entrou no aparelho (segundos desde 1970, 0 = desconhecido)
+  final int adicionadaEm;
+  // false para toques, notificações, podcasts e áudios de mensagem
+  final bool ehMusica;
 
   MusicaModel({
     required this.id,
@@ -17,5 +21,7 @@ class MusicaModel {
     required this.caminho,
     required this.tamanho,
     this.albumId,
+    this.adicionadaEm = 0,
+    this.ehMusica = true,
   });
 }

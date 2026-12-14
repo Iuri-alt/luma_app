@@ -1,4 +1,5 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:just_audio_background/just_audio_background.dart';
@@ -10,6 +11,7 @@ import 'package:luma_app/services/pasta_service.dart';
 import 'package:luma_app/services/player_service.dart';
 import 'package:luma_app/splash_screen.dart';
 import 'package:luma_app/theme/app_colors.dart';
+import 'package:luma_app/theme/tema.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -20,6 +22,11 @@ Future<void> main() async {
     androidNotificationOngoing: true,
     androidNotificationIcon: 'drawable/ic_notificacao',
   );
+  // Licença da fonte, exigida pela OFL, na página de licenças do app
+  LicenseRegistry.addLicense(() async* {
+    final licenca = await rootBundle.loadString('lib/assets/fonts/OFL.txt');
+    yield LicenseEntryWithLineBreaks(['Archivo'], licenca);
+  });
   final configuracoesService = ConfiguracoesService();
   final pastaService = PastaService();
   await Future.wait([configuracoesService.carregar(), pastaService.carregar()]);
@@ -44,7 +51,7 @@ Future<void> main() async {
   });
   runApp(
     MyApp(
-      musicaService: MusicaService(),
+      musicaService: MusicaService(configuracoes: configuracoesService),
       pastaService: pastaService,
       playerService: playerService,
       configuracoesService: configuracoesService,
@@ -106,17 +113,9 @@ class _MyAppState extends State<MyApp> {
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'Luma',
-      theme: ThemeData(
-        brightness: _temaEscuro ? Brightness.dark : Brightness.light,
-        // Lido de AppColors a cada troca de tema (menus de baixo abertos também)
-        bottomSheetTheme: BottomSheetThemeData(
-          backgroundColor: AppColors.surface,
-        ),
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: AppColors.primary,
-          brightness: _temaEscuro ? Brightness.dark : Brightness.light,
-        ),
-      ),
+      debugShowCheckedModeBanner: false,
+      // Lido de AppColors a cada troca de tema
+      theme: criarTema(),
       // Ícones da barra de status e navegação seguem o tema do app, não o do sistema
       builder: (context, child) => AnnotatedRegion<SystemUiOverlayStyle>(
         value:

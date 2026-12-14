@@ -3,7 +3,11 @@ import 'package:luma_app/functions/luma_functions.dart';
 import 'package:luma_app/models/album_dispositivo_model.dart';
 import 'package:luma_app/models/musica_model.dart';
 import 'package:luma_app/models/pasta_model.dart';
+import 'package:luma_app/services/configuracoes_service.dart';
+import 'package:luma_app/services/dispositivo_service.dart';
 import 'package:luma_app/services/musica_service.dart';
+
+import 'fakes.dart';
 
 MusicaModel _musica(int id, String titulo, {int duracao = 10, int? albumId}) =>
     MusicaModel(
@@ -18,19 +22,71 @@ MusicaModel _musica(int id, String titulo, {int duracao = 10, int? albumId}) =>
     );
 
 void main() {
-  test('formatarDuracao usa mm:ss', () {
-    expect(formatarDuracao(const Duration(minutes: 3, seconds: 7)), '03:07');
+  test('formatarDuracao usa m:ss e mostra horas só quando há', () {
+    expect(formatarDuracao(const Duration(minutes: 3, seconds: 7)), '3:07');
+    expect(formatarDuracao(const Duration(seconds: 62 * 60 + 5)), '1:02:05');
+  });
+
+  test('siglaDe usa iniciais ou o número', () {
+    expect(siglaDe('Linhas Retas'), 'LR');
+    expect(siglaDe('Grade 12'), '12');
+    expect(siglaDe('ângulo'), 'Â');
+    expect(siglaDe('(Ao Vivo)'), 'AV');
+    expect(siglaDe('...'), '?');
+  });
+
+  test('formatoDe separa ALAC de AAC pelo bitrate', () {
+    MusicaModel m(String caminho, int kbps) => musicaFalsa(
+      1,
+      'A',
+      caminho: caminho,
+      duracao: 100000,
+      tamanho: kbps * 12500,
+    );
+    expect(formatoDe(m('/a.flac', 900)), 'FLAC');
+    expect(formatoDe(m('/a.m4a', 256)), 'AAC');
+    expect(formatoDe(m('/a.m4a', 900)), 'ALAC');
+    expect(formatoDe(m('/a.opus', 128)), 'OGG');
+    expect(descreverTecnica(m('/a.mp3', 320)), 'MP3 · 320 kbps');
+    expect(
+      descreverTecnica(
+        m('/a.flac', 900),
+        const DetalhesAudio(taxaAmostragem: 96000, bits: 24),
+      ),
+      'FLAC · 24-bit / 96 kHz',
+    );
+  });
+
+  test('ordenarMusicas por recentes, nome e artista', () {
+    final lista = [
+      musicaFalsa(1, 'Beta', artista: 'Zé', adicionadaEm: 1),
+      musicaFalsa(2, 'Água', artista: 'Ana', adicionadaEm: 3),
+      musicaFalsa(3, 'Casa', artista: 'Ana', adicionadaEm: 2),
+    ];
+    List<int> ids(OrdemBiblioteca o) => [
+      for (final m in ordenarMusicas(lista, o)) m.id,
+    ];
+    expect(ids(OrdemBiblioteca.recentes), [2, 3, 1]);
+    expect(ids(OrdemBiblioteca.nome), [2, 1, 3]);
+    expect(ids(OrdemBiblioteca.artista), [2, 3, 1]);
+  });
+
+  test('descreverScan compara dias do calendário', () {
+    final agora = DateTime(2026, 5, 10, 1);
+    expect(descreverScan(null, agora), 'Nunca escaneado');
+    expect(descreverScan(DateTime(2026, 5, 10), agora), 'Último scan: hoje');
+    expect(
+      descreverScan(DateTime(2026, 5, 9, 23), agora),
+      'Último scan: ontem',
+    );
+    expect(
+      descreverScan(DateTime(2026, 5, 1), agora),
+      'Último scan: há 9 dias',
+    );
   });
 
   test('normalizarTexto tira acento e caixa', () {
     expect(normalizarTexto('Canção ÁGUA'), 'cancao agua');
-  });
-
-  test('agruparPorLetra usa letra sem acento e # por último', () {
-    final g = agruparPorLetra(['Zeca', 'ábaco', '1999', 'Abba', ''], (s) => s);
-    expect(g.keys.toList(), ['A', 'Z', '#']);
-    expect(g['A'], ['ábaco', 'Abba']);
-    expect(g['#'], containsAll(['1999', '']));
   });
 
   test(

@@ -1,9 +1,10 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:luma_app/services/armazenamento_service.dart';
 import 'package:luma_app/services/musica_service.dart';
-import 'package:on_audio_query/on_audio_query.dart';
+import 'package:permission_handler/permission_handler.dart';
 
 class _ArmazenamentoFalso extends ArmazenamentoService {
   int pedidos = 0;
@@ -24,65 +25,88 @@ class _ArmazenamentoFalso extends ArmazenamentoService {
   }
 }
 
-class _ConsultaFalsa extends OnAudioQuery {
-  @override
-  Future<List<SongModel>> querySongs({
-    SongSortType? sortType,
-    OrderType? orderType,
-    UriType? uriType,
-    bool? ignoreCase,
-    String? path,
-  }) async => [
-    SongModel({
-      '_id': 1,
-      'title': 'Faixa',
-      'artist': '<unknown>',
-      'album': null,
-      '_data': '/m/1.mp3',
-      'duration': 1000,
-      '_size': 10,
-      'album_id': 7,
-      'is_music': true,
-    }),
-    SongModel({
-      '_id': 2,
-      'title': 'Toque',
-      'artist': 'X',
-      'album': 'Y',
-      '_data': '/m/2.ogg',
-      'duration': 500,
-      '_size': 5,
-      'album_id': 8,
-      'is_music': false,
-    }),
-  ];
-
-  @override
-  Future<List<AlbumModel>> queryAlbums({
-    AlbumSortType? sortType,
-    OrderType? orderType,
-    UriType? uriType,
-    bool? ignoreCase,
-  }) async => [
-    AlbumModel({'_id': 7, 'album': '<unknown>', 'artist': null, 'numsongs': 4}),
-    AlbumModel({'_id': 8, 'album': 'Toques', 'artist': 'X', 'numsongs': 1}),
-  ];
-}
-
 class _ArmazenamentoComMusicas extends ArmazenamentoService {
-  final consulta = _ConsultaFalsa();
-
   @override
   Future<void> solicitarNotificacoes() async {}
 
   @override
   Future<bool> verificarPermissao() async => true;
-
-  @override
-  OnAudioQuery get audioQuery => consulta;
 }
 
+// Respostas do DispositivoCanal.kt
+const _respostas = {
+  'musicas': [
+    {
+      'id': 1,
+      'titulo': 'Faixa',
+      'artista': '<unknown>',
+      'album': null,
+      'caminho': '/m/1.mp3',
+      'duracao': 1000,
+      'tamanho': 10,
+      'albumId': 7,
+      'adicionadaEm': null,
+      'ehMusica': true,
+    },
+    {
+      'id': 2,
+      'titulo': 'Toque',
+      'artista': 'X',
+      'album': 'Y',
+      'caminho': '/m/2.ogg',
+      'duracao': 500,
+      'tamanho': 5,
+      'albumId': 8,
+      'adicionadaEm': 100,
+      'ehMusica': false,
+    },
+    {'id': 3, 'titulo': 'Sem arquivo', 'caminho': null, 'ehMusica': true},
+  ],
+  'albuns': [
+    {'id': 7, 'nome': '<unknown>', 'artista': null, 'quantidade': 4},
+    {'id': 8, 'nome': 'Toques', 'artista': 'X', 'quantidade': 1},
+  ],
+};
+
 void main() {
+  final mensageiro =
+      TestWidgetsFlutterBinding.ensureInitialized().defaultBinaryMessenger;
+  const canal = MethodChannel('com.luma.player/dispositivo');
+  Map<String, Object?> respostas = {};
+
+  setUp(() {
+    respostas = {..._respostas};
+    mensageiro.setMockMethodCallHandler(canal, (chamada) async {
+      final resposta = respostas[chamada.method];
+      if (resposta is Exception) throw resposta;
+      return resposta;
+    });
+  });
+
+  test('permissão pedida depende da versão do Android', () async {
+    const permissoes = MethodChannel(
+      'flutter.baseflow.com/permissions/methods',
+    );
+    final pedidas = <Object?>[];
+    mensageiro.setMockMethodCallHandler(permissoes, (chamada) async {
+      final codigos = chamada.arguments as List;
+      pedidas.addAll(codigos);
+      return {for (final c in codigos) c: 1};
+    });
+    for (final versao in [32, 33]) {
+      respostas['versaoAndroid'] = versao;
+      expect(await ArmazenamentoService().solicitarPermissao(), isTrue);
+    }
+    expect(pedidas, [Permission.storage.value, Permission.audio.value]);
+  });
+
+  test('falha na leitura sobe como erro, não como biblioteca vazia', () async {
+    respostas['musicas'] = PlatformException(code: 'falha');
+    final service = MusicaService(armazenamento: _ArmazenamentoComMusicas());
+    await expectLater(service.buscarMusicas(), throwsA(isA<Exception>()));
+    expect(await service.escanear(), isFalse);
+  });
+
   test('dois pedidos de permissão ao mesmo tempo viram um só', () async {
     final armazenamento = _ArmazenamentoFalso();
     final service = MusicaService(armazenamento: armazenamento);
